@@ -1,261 +1,396 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" data-theme="dark">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Погода в России — 3D Globe</title>
+  <meta name="description" content="Интерактивный 3D-глобус погоды по городам России и СНГ">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
   <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
+    * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body {
       width: 100%; height: 100%; overflow: hidden;
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       background: #000; color: #fff;
       -webkit-font-smoothing: antialiased;
+      overscroll-behavior: none;
     }
+
+    :root {
+      --accent: #60a5fa; --accent2: #a78bfa; --accent3: #ec4899;
+      --warn: #f59e0b; --danger: #ef4444; --good: #10b981;
+      --safe-t: env(safe-area-inset-top, 0px);
+      --safe-b: env(safe-area-inset-bottom, 0px);
+      --safe-l: env(safe-area-inset-left, 0px);
+      --safe-r: env(safe-area-inset-right, 0px);
+    }
+    html[data-theme="dark"] {
+      --panel-bg: rgba(15, 23, 42, 0.9); --panel-bg-2: rgba(15, 23, 42, 0.98);
+      --text: #ffffff; --text-dim: rgba(255,255,255,0.6); --text-dim2: rgba(255,255,255,0.45);
+      --border: rgba(255,255,255,0.12); --item-bg: rgba(30, 41, 59, 0.6); --item-hover: rgba(59,130,246,0.18);
+    }
+    html[data-theme="light"] {
+      --panel-bg: rgba(255,255,255,0.92); --panel-bg-2: rgba(255,255,255,0.98);
+      --text: #0f172a; --text-dim: rgba(15,23,42,0.65); --text-dim2: rgba(15,23,42,0.45);
+      --border: rgba(15,23,42,0.12); --item-bg: rgba(226,232,240,0.85); --item-hover: rgba(59,130,246,0.15);
+    }
+
     #globe-container {
       position: fixed; top: 0; left: 0; width: 100%; height: 100%;
-      z-index: 1; outline: none;
+      z-index: 1; outline: none; touch-action: none;
     }
+    #fxCanvas { position: fixed; top:0; left:0; width:100%; height:100%; z-index: 2; pointer-events: none; }
     .ui-overlay {
       position: fixed; z-index: 10; pointer-events: none;
       width: 100%; height: 100%;
     }
     .ui-overlay > * { pointer-events: auto; }
+    button { font-family: inherit; }
+    .hidden { display: none !important; }
 
-    /* Панель поиска */
+    /* ============ TOASTS ============ */
+    .toast-container {
+      position: absolute; top: calc(12px + var(--safe-t)); left: 50%; transform: translateX(-50%);
+      z-index: 200; display: flex; flex-direction: column; gap: 8px; align-items: center;
+      pointer-events: none; width: 92%; max-width: 420px;
+    }
+    .toast {
+      background: var(--panel-bg-2); color: var(--text); border: 1px solid var(--border);
+      padding: 10px 16px; border-radius: 12px; font-size: 13px; font-weight: 500;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.4); backdrop-filter: blur(16px);
+      animation: toastIn 0.25s ease; display:flex; align-items:center; gap:8px;
+    }
+    .toast.error { border-color: rgba(239,68,68,0.5); }
+    .toast.success { border-color: rgba(16,185,129,0.5); }
+    @keyframes toastIn { from { opacity:0; transform: translateY(-10px);} to {opacity:1; transform:translateY(0);} }
+
+    /* ============ OFFLINE BANNER ============ */
+    .offline-banner {
+      position: absolute; top: 0; left: 0; right: 0; z-index: 300;
+      background: var(--danger); color: #fff; text-align: center;
+      padding: calc(8px + var(--safe-t)) 12px 8px; font-size: 12px; font-weight: 600;
+    }
+
+    /* ============ Панель поиска ============ */
     .search-panel {
-      position: absolute; top: 20px; left: 20px;
-      background: rgba(15, 23, 42, 0.9);
+      position: absolute; top: calc(20px + var(--safe-t)); left: calc(20px + var(--safe-l));
+      background: var(--panel-bg);
       backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
       border-radius: 20px; padding: 20px;
-      border: 1px solid rgba(255,255,255,0.12);
+      border: 1px solid var(--border);
       box-shadow: 0 8px 32px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.1);
       width: 340px; max-width: calc(100vw - 40px);
+      transition: background 0.3s ease, border-color 0.3s ease;
     }
     .search-panel h2 {
       font-size: 1.4rem; font-weight: 700; margin-bottom: 14px;
       background: linear-gradient(90deg, #60a5fa, #a78bfa, #ec4899);
       -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      display:flex; align-items:center; justify-content:space-between; gap:8px;
     }
+    .icon-btn-sm {
+      background: var(--item-bg); border: 1px solid var(--border); color: var(--text);
+      width: 34px; height: 34px; border-radius: 10px; cursor: pointer; font-size: 15px;
+      display:flex; align-items:center; justify-content:center; flex-shrink:0;
+      -webkit-text-fill-color: var(--text);
+    }
+    .icon-btn-sm:active { transform: scale(0.92); }
+    .mobile-menu-btn { display: none; }
     .search-box { display: flex; gap: 10px; margin-bottom: 12px; }
     .search-box input {
-      flex: 1; background: rgba(30, 41, 59, 0.7);
-      border: 1px solid rgba(255,255,255,0.15);
+      flex: 1; background: var(--item-bg);
+      border: 1px solid var(--border);
       padding: 12px 16px; border-radius: 12px;
-      color: white; font-size: 15px; outline: none;
-      transition: all 0.2s ease;
+      color: var(--text); font-size: 15px; outline: none;
+      transition: all 0.2s ease; min-width: 0;
     }
     .search-box input:focus {
       border-color: #60a5fa;
       box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.2);
-      background: rgba(30, 41, 59, 0.9);
     }
-    .search-box input::placeholder { color: rgba(255,255,255,0.45); }
-    .search-box button {
+    .search-box input::placeholder { color: var(--text-dim2); }
+    .search-box button.geo-btn {
+      background: var(--item-bg); color: var(--text); border: 1px solid var(--border);
+      width: 46px; border-radius: 12px; cursor: pointer; font-size: 17px; flex-shrink:0;
+    }
+    .search-box button.find-btn {
       background: linear-gradient(135deg, #3b82f6, #6366f1);
       color: white; border: none; padding: 12px 18px;
       border-radius: 12px; cursor: pointer;
       font-weight: 600; font-size: 14px;
       transition: all 0.2s ease;
       box-shadow: 0 4px 14px rgba(59, 130, 246, 0.35);
+      flex-shrink: 0;
     }
-    .search-box button:hover {
-      transform: translateY(-1px);
-      box-shadow: 0 6px 20px rgba(59, 130, 246, 0.5);
-      background: linear-gradient(135deg, #2563eb, #4f46e5);
-    }
+    .search-box button:hover { transform: translateY(-1px); }
     .suggestions {
       position: absolute; top: 100%; left: 0; right: 0;
-      background: rgba(15, 23, 42, 0.98);
+      background: var(--panel-bg-2);
       backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
-      border: 1px solid rgba(255,255,255,0.12);
+      border: 1px solid var(--border);
       border-radius: 14px; margin-top: 6px;
       list-style: none; display: none;
       max-height: 240px; overflow-y: auto; z-index: 100;
       box-shadow: 0 12px 40px rgba(0,0,0,0.5);
     }
     .suggestions.active { display: block; animation: dropdownIn 0.2s ease; }
-    @keyframes dropdownIn {
-      from { opacity: 0; transform: translateY(-8px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
+    @keyframes dropdownIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
     .suggestion-item {
       padding: 12px 16px; cursor: pointer;
-      border-bottom: 1px solid rgba(255,255,255,0.06);
+      border-bottom: 1px solid var(--border);
       transition: all 0.15s ease;
       display: flex; justify-content: space-between; align-items: center;
     }
     .suggestion-item:first-child { border-radius: 12px 12px 0 0; }
     .suggestion-item:last-child { border-bottom: none; border-radius: 0 0 12px 12px; }
-    .suggestion-item:hover { 
-      background: rgba(59, 130, 246, 0.18);
-      transform: translateX(3px);
-    }
-    .suggestion-name { font-weight: 500; font-size: 14px; }
-    .suggestion-meta { font-size: 11px; color: rgba(255,255,255,0.5); margin-left: 12px; }
+    .suggestion-item:hover { background: var(--item-hover); transform: translateX(3px); }
+    .suggestion-name { font-weight: 500; font-size: 14px; color: var(--text); }
+    .suggestion-meta { font-size: 11px; color: var(--text-dim); margin-left: 12px; }
+    .suggestion-item .fav-star { font-size: 15px; margin-right: 6px; opacity: 0.6; }
 
-    /* Панель погоды */
-    .weather-panel {
-      position: absolute; bottom: 24px; left: 50%;
-      transform: translateX(-50%) translateY(20px);
-      background: rgba(15, 23, 42, 0.92);
-      backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
-      border-radius: 24px; padding: 24px 28px;
-      border: 1px solid rgba(255,255,255,0.12);
-      box-shadow: 0 20px 60px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.1);
-      width: 92%; max-width: 720px;
-      display: none; opacity: 0;
-      transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+    .chips-row {
+      display: flex; gap: 8px; overflow-x: auto; margin-top: 12px; padding-bottom: 2px;
     }
-    .weather-panel.active { 
-      display: block; opacity: 1;
-      transform: translateX(-50%) translateY(0);
+    .chips-row::-webkit-scrollbar { display: none; }
+    .chip {
+      flex-shrink: 0; background: var(--item-bg); border: 1px solid var(--border);
+      color: var(--text); padding: 7px 12px; border-radius: 999px; font-size: 12px;
+      cursor: pointer; display: flex; align-items: center; gap: 5px; white-space: nowrap;
     }
-    .weather-panel-header {
-      display: flex; justify-content: space-between; align-items: center;
-      margin-bottom: 18px; flex-wrap: wrap; gap: 12px;
-      padding-bottom: 16px; border-bottom: 1px solid rgba(255,255,255,0.08);
-    }
-    .weather-panel-header h3 {
-      font-size: 1.6rem; font-weight: 700; color: #60a5fa;
-    }
-    .weather-main-info {
-      display: flex; align-items: center; gap: 24px; flex-wrap: wrap;
-    }
-    .weather-temp {
-      font-size: 3.5rem; font-weight: 300; line-height: 1;
-      background: linear-gradient(135deg, #60a5fa, #a78bfa, #ec4899);
-      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-      text-shadow: 0 0 40px rgba(96, 165, 250, 0.2);
-    }
-    .weather-details {
-      display: flex; gap: 16px; flex-wrap: wrap; margin-top: 14px;
-    }
-    .weather-detail {
-      text-align: center; background: rgba(30, 41, 59, 0.6);
-      padding: 12px 18px; border-radius: 14px; min-width: 85px;
-      border: 1px solid rgba(255,255,255,0.06);
-      transition: all 0.2s ease;
-    }
-    .weather-detail:hover {
-      background: rgba(59, 130, 246, 0.15);
-      border-color: rgba(96, 165, 250, 0.3);
-      transform: translateY(-2px);
-    }
-    .weather-detail .val { 
-      font-size: 1.25rem; font-weight: 700; color: #f59e0b;
-      text-shadow: 0 0 10px rgba(245, 158, 11, 0.3);
-    }
-    .weather-detail .lbl { 
-      font-size: 0.8rem; color: rgba(255,255,255,0.6); margin-top: 3px; font-weight: 500;
-    }
+    .chip:active { transform: scale(0.95); }
+    .hint-text { font-size:12px;color: var(--text-dim2); margin-top:8px; }
 
-    /* Почасовой прогноз */
-    .hourly-section {
-      margin-top: 20px; padding-top: 18px;
-      border-top: 1px solid rgba(255,255,255,0.08);
-    }
-    .hourly-section h4 {
-      font-size: 0.95rem; color: rgba(255,255,255,0.7);
-      margin-bottom: 12px; font-weight: 600;
-    }
-    .hourly-scroll {
-      display: flex; gap: 12px; overflow-x: auto;
-      padding-bottom: 10px; scroll-snap-type: x mandatory;
-    }
-    .hourly-scroll::-webkit-scrollbar { height: 5px; }
-    .hourly-scroll::-webkit-scrollbar-thumb { 
-      background: rgba(255,255,255,0.25); border-radius: 3px;
-    }
-    .hour-item {
-      min-width: 72px; text-align: center; padding: 12px 8px;
-      background: rgba(30, 41, 59, 0.6); border-radius: 14px;
-      font-size: 12px; scroll-snap-align: start;
-      border: 1px solid rgba(255,255,255,0.06);
-      transition: all 0.2s ease;
-    }
-    .hour-item:hover {
-      background: rgba(59, 130, 246, 0.15);
-      border-color: rgba(96, 165, 250, 0.3);
-      transform: translateY(-3px);
-    }
-    .hour-item .time { color: rgba(255,255,255,0.6); margin-bottom: 6px; font-weight: 500; }
-    .hour-item .icon { font-size: 1.4rem; margin: 4px 0; }
-    .hour-item .temp { font-weight: 700; margin-top: 6px; font-size: 1.1rem; }
-
-    /* Контролы */
+    /* ============ Controls ============ */
     .controls {
-      position: absolute; top: 20px; right: 20px;
+      position: absolute; top: calc(20px + var(--safe-t)); right: calc(20px + var(--safe-r));
       display: flex; flex-direction: column; gap: 10px;
     }
     .control-btn {
       width: 44px; height: 44px;
-      background: rgba(15, 23, 42, 0.9);
+      background: var(--panel-bg);
       backdrop-filter: blur(12px);
-      border: 1px solid rgba(255,255,255,0.12);
-      border-radius: 14px; color: white;
+      border: 1px solid var(--border);
+      border-radius: 14px; color: var(--text);
       font-size: 19px; cursor: pointer;
       display: flex; align-items: center; justify-content: center;
       transition: all 0.2s ease;
       box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+      position: relative;
     }
-    .control-btn:hover {
-      background: rgba(59, 130, 246, 0.25);
-      border-color: #60a5fa;
-      transform: translateY(-2px);
-      box-shadow: 0 6px 24px rgba(59, 130, 246, 0.3);
+    .control-btn:hover { background: rgba(59, 130, 246, 0.25); border-color: #60a5fa; transform: translateY(-2px); }
+    .control-btn:active { transform: scale(0.92); }
+    .control-btn .badge-dot {
+      position:absolute; top:-3px; right:-3px; width:10px; height:10px; border-radius:50%;
+      background: var(--good); border: 2px solid var(--panel-bg-2);
     }
+    .control-sep { height: 1px; background: var(--border); margin: 2px 6px; }
 
-    /* Статус бар */
+    /* ============ Weather panel (bottom sheet) ============ */
+    .weather-panel {
+      position: absolute; bottom: 24px; left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: var(--panel-bg);
+      backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
+      border-radius: 24px; padding: 24px 28px;
+      border: 1px solid var(--border);
+      box-shadow: 0 20px 60px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.1);
+      width: 92%; max-width: 720px; max-height: 80vh; overflow-y: auto;
+      display: none; opacity: 0;
+      transition: opacity 0.4s cubic-bezier(0.16, 1, 0.3, 1), transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .weather-panel.active { display: block; opacity: 1; transform: translateX(-50%) translateY(0); }
+    .drag-handle { display: none; }
+    .weather-panel-header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 18px; flex-wrap: wrap; gap: 12px;
+      padding-bottom: 16px; border-bottom: 1px solid var(--border);
+    }
+    .weather-panel-header h3 { font-size: 1.6rem; font-weight: 700; color: var(--accent); display:flex; align-items:center; gap:8px; }
+    .fav-toggle { background:none; border:none; font-size: 22px; cursor:pointer; color: var(--text-dim2); line-height:1; }
+    .fav-toggle.active { color: #fbbf24; }
+    .header-actions { display:flex; align-items:center; gap:8px; }
+    .weather-main-info { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
+    .weather-temp {
+      font-size: 3.5rem; font-weight: 300; line-height: 1;
+      background: linear-gradient(135deg, #60a5fa, #a78bfa, #ec4899);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .weather-details { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 14px; }
+    .weather-detail {
+      text-align: center; background: var(--item-bg);
+      padding: 12px 18px; border-radius: 14px; min-width: 85px;
+      border: 1px solid var(--border); transition: all 0.2s ease;
+    }
+    .weather-detail:hover { background: var(--item-hover); border-color: rgba(96, 165, 250, 0.3); transform: translateY(-2px); }
+    .weather-detail .val { font-size: 1.25rem; font-weight: 700; color: var(--warn); }
+    .weather-detail .lbl { font-size: 0.8rem; color: var(--text-dim); margin-top: 3px; font-weight: 500; }
+    .weather-detail.aqi .val { color: var(--good); }
+
+    .widgets-row { display:flex; gap:14px; margin-top:18px; flex-wrap:wrap; }
+    .widget-box {
+      flex: 1; min-width: 150px; background: var(--item-bg); border: 1px solid var(--border);
+      border-radius: 16px; padding: 14px 16px;
+    }
+    .widget-box h5 { font-size: 0.78rem; color: var(--text-dim); font-weight:600; margin-bottom:10px; text-transform:uppercase; letter-spacing:0.03em; }
+    .compass-wrap { display:flex; align-items:center; gap:12px; }
+    .compass { width:52px; height:52px; border-radius:50%; border:2px solid var(--border); position:relative; flex-shrink:0; }
+    .compass-arrow { position:absolute; top:50%; left:50%; width:2px; height:20px; background: var(--accent3); transform-origin: bottom center; margin-left:-1px; margin-top:-20px; border-radius:2px; }
+    .compass-arrow::after { content:''; position:absolute; top:-2px; left:-3px; border-left:4px solid transparent; border-right:4px solid transparent; border-bottom:7px solid var(--accent3); }
+    .sun-arc-track { position:relative; height:6px; border-radius:3px; background: linear-gradient(90deg,#1e293b,#f59e0b,#1e293b); margin: 18px 4px 6px; }
+    .sun-arc-dot { position:absolute; top:50%; width:14px; height:14px; border-radius:50%; background:#fff; box-shadow:0 0 10px rgba(245,158,11,0.8); transform: translate(-50%,-50%); }
+    .sun-arc-labels { display:flex; justify-content:space-between; font-size:11px; color: var(--text-dim); }
+
+    .tabs-row { display:flex; gap:6px; margin-top:18px; }
+    .tab-btn {
+      flex:1; background: var(--item-bg); border:1px solid var(--border); color: var(--text-dim);
+      padding: 9px; border-radius: 12px; font-size: 12.5px; font-weight:600; cursor:pointer;
+    }
+    .tab-btn.active { background: linear-gradient(135deg,#3b82f6,#6366f1); color:#fff; border-color:transparent; }
+
+    .hourly-section { margin-top: 14px; padding-top: 4px; }
+    .hourly-scroll { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 10px; scroll-snap-type: x mandatory; }
+    .hourly-scroll::-webkit-scrollbar { height: 5px; }
+    .hourly-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.25); border-radius: 3px; }
+    .hour-item {
+      min-width: 72px; text-align: center; padding: 12px 8px;
+      background: var(--item-bg); border-radius: 14px;
+      font-size: 12px; scroll-snap-align: start;
+      border: 1px solid var(--border); transition: all 0.2s ease;
+    }
+    .hour-item:hover { background: var(--item-hover); transform: translateY(-3px); }
+    .hour-item .time { color: var(--text-dim); margin-bottom: 6px; font-weight: 500; }
+    .hour-item .icon { font-size: 1.4rem; margin: 4px 0; }
+    .hour-item .temp { font-weight: 700; margin-top: 6px; font-size: 1.1rem; }
+    .day-item {
+      display:flex; align-items:center; justify-content:space-between; padding:10px 6px;
+      border-bottom: 1px solid var(--border); font-size: 13px;
+    }
+    .day-item:last-child { border-bottom:none; }
+    .day-item .dname { flex:1; text-transform:capitalize; }
+    .day-item .dicon { font-size:1.2rem; margin: 0 10px; }
+    .day-item .drange { color: var(--text-dim); }
+
+    .action-row { display:flex; gap:10px; margin-top: 18px; }
+    .action-btn {
+      flex:1; background: var(--item-bg); border:1px solid var(--border); color:var(--text);
+      padding: 11px; border-radius: 12px; font-size:13px; font-weight:600; cursor:pointer;
+      display:flex; align-items:center; justify-content:center; gap:6px;
+    }
+    .action-btn:active { transform: scale(0.97); }
+
+    .skeleton { animation: shimmer 1.3s infinite ease-in-out; background: var(--item-bg); border-radius: 8px; }
+    @keyframes shimmer { 0%,100% { opacity: 0.5; } 50% { opacity: 1; } }
+
+    /* ============ Status bar ============ */
     .status-bar {
-      position: absolute; bottom: 16px; right: 20px;
-      background: rgba(15, 23, 42, 0.85);
+      position: absolute; bottom: calc(16px + var(--safe-b)); right: calc(20px + var(--safe-r));
+      background: var(--panel-bg);
       backdrop-filter: blur(12px);
       padding: 8px 16px; border-radius: 12px;
-      font-size: 12px; color: rgba(255,255,255,0.7);
-      border: 1px solid rgba(255,255,255,0.1);
+      font-size: 12px; color: var(--text-dim);
+      border: 1px solid var(--border);
       display: flex; align-items: center; gap: 8px;
     }
-    .status-dot {
-      width: 8px; height: 8px; border-radius: 50%;
-      background: #10b981; animation: pulse 2s infinite;
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #10b981; animation: pulse 2s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.6; transform: scale(0.9); } }
+
+    /* ============ Settings drawer ============ */
+    .backdrop { position: absolute; inset:0; background: rgba(0,0,0,0.5); z-index: 150; opacity:0; pointer-events:none; transition: opacity 0.25s ease; }
+    .backdrop.active { opacity:1; pointer-events:auto; }
+    .drawer {
+      position: absolute; top:0; right:0; height:100%; width: 320px; max-width: 88vw;
+      background: var(--panel-bg-2); border-left: 1px solid var(--border);
+      z-index: 160; transform: translateX(100%); transition: transform 0.3s cubic-bezier(0.16,1,0.3,1);
+      padding: calc(20px + var(--safe-t)) 20px calc(20px + var(--safe-b));
+      overflow-y: auto;
     }
-    @keyframes pulse {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.6; transform: scale(0.9); }
+    .drawer.active { transform: translateX(0); }
+    .drawer h3 { font-size:1.2rem; margin-bottom: 18px; color: var(--text); }
+    .setting-row { display:flex; align-items:center; justify-content:space-between; padding: 13px 0; border-bottom: 1px solid var(--border); gap: 12px; }
+    .setting-row .lbl { font-size: 14px; color: var(--text); }
+    .setting-row .sub { font-size: 11px; color: var(--text-dim2); margin-top:2px; }
+    .switch { position: relative; width: 46px; height: 26px; flex-shrink:0; }
+    .switch input { display:none; }
+    .switch .slider {
+      position:absolute; inset:0; background: var(--item-bg); border:1px solid var(--border); border-radius:999px; cursor:pointer; transition: 0.2s;
     }
+    .switch .slider::before {
+      content:''; position:absolute; width:20px; height:20px; left:2px; top:2px; background:#fff; border-radius:50%; transition:0.2s;
+    }
+    .switch input:checked + .slider { background: linear-gradient(135deg,#3b82f6,#6366f1); }
+    .switch input:checked + .slider::before { transform: translateX(20px); }
+    .unit-toggle { display:flex; background: var(--item-bg); border:1px solid var(--border); border-radius:10px; overflow:hidden; }
+    .unit-toggle button { border:none; background:none; color: var(--text-dim); padding:6px 14px; font-size:13px; font-weight:700; cursor:pointer; }
+    .unit-toggle button.active { background: linear-gradient(135deg,#3b82f6,#6366f1); color:#fff; }
+    .drawer-btn {
+      width:100%; background: var(--item-bg); border:1px solid var(--border); color: var(--text);
+      padding:12px; border-radius:12px; font-size:13px; font-weight:600; cursor:pointer; margin-top:12px;
+      display:flex; align-items:center; justify-content:center; gap:8px;
+    }
+    .drawer-btn.danger { color: var(--danger); }
+    .drawer-close { position:absolute; top: calc(16px + var(--safe-t)); right:16px; background:none; border:none; color:var(--text); font-size:22px; cursor:pointer; }
+
+    /* ============ Shortcuts modal ============ */
+    .modal-card {
+      position:absolute; top:50%; left:50%; transform: translate(-50%,-50%);
+      background: var(--panel-bg-2); border:1px solid var(--border); border-radius:20px;
+      padding: 24px; width: 90%; max-width: 380px; z-index: 210;
+    }
+    .modal-card h3 { margin-bottom:14px; }
+    .modal-card .kv { display:flex; justify-content:space-between; padding:8px 0; font-size:13px; border-bottom:1px solid var(--border); }
+    .modal-card kbd { background: var(--item-bg); border:1px solid var(--border); border-radius:6px; padding:2px 8px; font-family: monospace; }
 
     @media (max-width: 768px) {
-      .search-panel { top: 12px; left: 12px; right: 12px; width: auto; padding: 16px; }
-      .search-panel h2 { font-size: 1.25rem; }
-      .search-box { flex-direction: column; }
-      .search-box button { width: 100%; }
-      .weather-panel { bottom: 16px; padding: 20px; width: 95%; }
-      .weather-temp { font-size: 2.8rem; }
+      .search-panel { top: calc(12px + var(--safe-t)); left: calc(12px + var(--safe-l)); right: calc(12px + var(--safe-r)); width: auto; padding: 16px; }
+      .search-panel h2 { font-size: 1.15rem; }
+      .search-box button.find-btn { padding: 12px 14px; }
+      .weather-panel {
+        bottom: 0; left: 0; right: 0; top: auto; transform: translateY(100%);
+        width: 100%; max-width: none; border-radius: 22px 22px 0 0;
+        padding: 10px 18px calc(18px + var(--safe-b));
+        max-height: 78vh;
+      }
+      .weather-panel.active { transform: translateY(0); }
+      .drag-handle { display:block; width:40px; height:5px; border-radius:3px; background: var(--border); margin: 6px auto 14px; }
+      .weather-temp { font-size: 2.6rem; }
       .weather-details { gap: 10px; }
-      .weather-detail { padding: 10px 14px; min-width: 75px; }
-      .controls { top: 12px; right: 12px; gap: 8px; }
-      .control-btn { width: 40px; height: 40px; font-size: 17px; }
-      .status-bar { bottom: 12px; right: 12px; font-size: 11px; padding: 6px 12px; }
+      .weather-detail { padding: 10px 14px; min-width: 72px; }
+      .controls { display: none; }
+      .mobile-menu-btn { display: flex; }
+      .status-bar { bottom: calc(12px + var(--safe-b)); right: calc(12px + var(--safe-r)); font-size: 11px; padding: 6px 12px; }
+      .status-bar span.full-text { display:none; }
+      .widgets-row { flex-direction: column; }
     }
-    .hidden { display: none !important; }
   </style>
 </head>
 <body>
 
 <div id="globe-container" tabindex="0"></div>
+<canvas id="fxCanvas"></canvas>
 
 <div class="ui-overlay">
+  <div class="offline-banner hidden" id="offlineBanner">📡 Нет подключения к интернету — показаны последние данные</div>
+  <div class="toast-container" id="toastContainer"></div>
+
   <div class="search-panel">
-    <h2>🌍 Погода — 3D Globe</h2>
+    <h2>
+      <span>🌍 Погода — 3D Globe</span>
+      <button class="icon-btn-sm mobile-menu-btn" onclick="openSettings()" title="Меню">☰</button>
+    </h2>
     <div class="search-box" style="position:relative;">
       <input type="text" id="cityInput" placeholder="Поиск города..." autocomplete="off">
-      <button onclick="searchCity()">Найти</button>
+      <button class="geo-btn" onclick="useMyLocation()" title="Моё местоположение">📍</button>
+      <button class="find-btn" onclick="searchCity()">Найти</button>
       <ul class="suggestions" id="suggestions"></ul>
     </div>
-    <div style="font-size:12px;color:rgba(255,255,255,0.5);margin-top:8px;">
-      💡 Вращайте мышью, приближайте колёсиком
-    </div>
+    <div class="chips-row" id="favChips"></div>
+    <div class="hint-text">💡 Вращайте пальцем/мышью, щипок или колесо — зум</div>
   </div>
 
   <div class="controls">
@@ -263,26 +398,31 @@
     <button class="control-btn" onclick="zoomOut()" title="Отдалить">−</button>
     <button class="control-btn" onclick="resetView()" title="Сбросить">🏠</button>
     <button class="control-btn" onclick="toggleRotation()" title="Вращение">🔄</button>
+    <div class="control-sep"></div>
+    <button class="control-btn" onclick="toggleTheme()" title="Тема" id="themeBtn">🌙</button>
+    <button class="control-btn" onclick="openSettings()" title="Настройки">⚙️</button>
+    <button class="control-btn hidden" onclick="installApp()" title="Установить приложение" id="installBtn">📲</button>
   </div>
 
   <div class="weather-panel" id="weatherPanel">
+    <div class="drag-handle" id="dragHandle"></div>
     <div class="weather-panel-header">
-      <h3 id="wpCity">Москва</h3>
-      <div style="display:flex;align-items:center;gap:10px;">
-        <span id="wpCountry" style="color:rgba(255,255,255,0.6);font-size:0.95rem;">RU</span>
+      <h3><button class="fav-toggle" id="favToggle" onclick="toggleFavoriteCurrent()">☆</button><span id="wpCity">Москва</span></h3>
+      <div class="header-actions">
+        <span id="wpCountry" style="color:var(--text-dim);font-size:0.95rem;">RU</span>
         <img id="wpIcon" src="" width="44" alt="">
       </div>
     </div>
     <div class="weather-main-info">
       <div>
         <div class="weather-temp" id="wpTemp">--°</div>
-        <div style="color:rgba(255,255,255,0.7);margin-top:4px;">
-          Ощущается как <span id="wpFeels" style="font-weight:600;color:#f59e0b;">--</span>°C
+        <div style="color:var(--text-dim);margin-top:4px;">
+          Ощущается как <span id="wpFeels" style="font-weight:600;color:var(--warn);">--</span>°<span class="unit-suffix">C</span>
         </div>
       </div>
       <div style="text-align:right;flex:1;min-width:200px;">
-        <div id="wpDesc" style="font-size:1.25rem;color:rgba(255,255,255,0.95);text-transform:capitalize;">--</div>
-        <div style="color:rgba(255,255,255,0.55);font-size:0.9rem;" id="wpTime">--:--</div>
+        <div id="wpDesc" style="font-size:1.25rem;color:var(--text);text-transform:capitalize;">--</div>
+        <div style="color:var(--text-dim2);font-size:0.9rem;" id="wpTime">--:--</div>
       </div>
     </div>
     <div class="weather-details">
@@ -292,17 +432,122 @@
       <div class="weather-detail"><div class="val" id="wpSunrise">--:--</div><div class="lbl">Рассвет</div></div>
       <div class="weather-detail"><div class="val" id="wpSunset">--:--</div><div class="lbl">Закат</div></div>
       <div class="weather-detail"><div class="val" id="wpClouds">--%</div><div class="lbl">Облачность</div></div>
+      <div class="weather-detail aqi hidden" id="wpAqiBox"><div class="val" id="wpAqi">--</div><div class="lbl">Воздух</div></div>
+      <div class="weather-detail"><div class="val" id="wpUv">--</div><div class="lbl">УФ ≈</div></div>
+    </div>
+
+    <div class="widgets-row">
+      <div class="widget-box">
+        <h5>Ветер</h5>
+        <div class="compass-wrap">
+          <div class="compass"><div class="compass-arrow" id="windArrow"></div></div>
+          <div><div style="font-weight:700;font-size:15px;" id="windDir">--</div><div style="font-size:11px;color:var(--text-dim);" id="windSpeedTxt">-- м/с</div></div>
+        </div>
+      </div>
+      <div class="widget-box">
+        <h5>Солнце</h5>
+        <div class="sun-arc-track"><div class="sun-arc-dot" id="sunDot">☀️</div></div>
+        <div class="sun-arc-labels"><span id="sunArcRise">--:--</span><span id="sunArcSet">--:--</span></div>
+      </div>
+    </div>
+
+    <div class="tabs-row">
+      <button class="tab-btn active" id="tabHourly" onclick="switchForecastTab('hourly')">⏰ Почасовой</button>
+      <button class="tab-btn" id="tabDaily" onclick="switchForecastTab('daily')">📅 5 дней</button>
     </div>
     <div class="hourly-section">
-      <h4>⏰ По часам</h4>
       <div class="hourly-scroll" id="hourlyScroll"></div>
+      <div id="dailyList" class="hidden"></div>
+    </div>
+
+    <div class="action-row">
+      <button class="action-btn" onclick="shareWeather()">📤 Поделиться</button>
+      <button class="action-btn" onclick="copyWeather()">📋 Копировать</button>
     </div>
   </div>
-  
+
   <div class="status-bar">
     <div class="status-dot"></div>
-    <span id="statusText">Готово</span>
+    <span id="statusText" class="full-text">Готово</span>
   </div>
+</div>
+
+<div class="backdrop" id="backdrop" onclick="closeAllOverlays()"></div>
+
+<div class="drawer" id="settingsDrawer">
+  <button class="drawer-close" onclick="closeSettings()">✕</button>
+  <h3>⚙️ Настройки</h3>
+
+  <div class="setting-row">
+    <div><div class="lbl">Масштаб глобуса</div></div>
+    <div class="unit-toggle">
+      <button onclick="zoomOut()" title="Отдалить">−</button>
+      <button onclick="zoomIn()" title="Приблизить">+</button>
+    </div>
+  </div>
+
+  <div class="setting-row">
+    <div><div class="lbl">Сбросить вид</div></div>
+    <button class="icon-btn-sm" onclick="resetView()" title="Сбросить">🏠</button>
+  </div>
+
+  <div class="setting-row">
+    <div><div class="lbl">Автовращение</div></div>
+    <label class="switch"><input type="checkbox" id="rotateSwitch" onchange="toggleRotation()" checked><span class="slider"></span></label>
+  </div>
+
+  <div class="setting-row">
+    <div><div class="lbl">Единицы температуры</div></div>
+    <div class="unit-toggle">
+      <button id="unitC" class="active" onclick="setUnit('C')">°C</button>
+      <button id="unitF" onclick="setUnit('F')">°F</button>
+    </div>
+  </div>
+
+  <div class="setting-row">
+    <div><div class="lbl">Тёмная тема</div></div>
+    <label class="switch"><input type="checkbox" id="themeSwitch" onchange="toggleTheme()"><span class="slider"></span></label>
+  </div>
+
+  <div class="setting-row">
+    <div><div class="lbl">Уведомления</div><div class="sub">Погодные оповещения, пока сайт открыт</div></div>
+    <label class="switch"><input type="checkbox" id="notifSwitch" onchange="toggleNotifications()"><span class="slider"></span></label>
+  </div>
+
+  <div class="setting-row">
+    <div><div class="lbl">Звук</div></div>
+    <label class="switch"><input type="checkbox" id="soundSwitch" onchange="toggleSound()"><span class="slider"></span></label>
+  </div>
+
+  <div class="setting-row">
+    <div><div class="lbl">Вибрация</div><div class="sub">Тактильный отклик на действия</div></div>
+    <label class="switch"><input type="checkbox" id="vibrateSwitch" onchange="toggleVibrate()"><span class="slider"></span></label>
+  </div>
+
+  <div class="setting-row">
+    <div><div class="lbl">Погодные эффекты на глобусе</div><div class="sub">Дождь, снег, гроза, солнце</div></div>
+    <label class="switch"><input type="checkbox" id="fxSwitch" onchange="toggleFx()"><span class="slider"></span></label>
+  </div>
+
+  <button class="drawer-btn" onclick="installApp()" id="installBtnDrawer">📲 Установить приложение</button>
+  <button class="drawer-btn" onclick="showShortcuts()">⌨️ Горячие клавиши</button>
+  <button class="drawer-btn danger" onclick="clearFavorites()">🗑 Очистить избранное</button>
+  <button class="drawer-btn danger" onclick="clearHistory()">🗑 Очистить историю поиска</button>
+</div>
+
+<div class="backdrop hidden" id="shortcutsBackdrop" onclick="hideShortcuts()"></div>
+<div class="modal-card hidden" id="shortcutsModal">
+  <h3>⌨️ Горячие клавиши</h3>
+  <div class="kv"><span>Вращать глобус</span><kbd>← ↑ → ↓</kbd></div>
+  <div class="kv"><span>Зум</span><kbd>+ / -</kbd></div>
+  <div class="kv"><span>Сбросить вид</span><kbd>R</kbd></div>
+  <div class="kv"><span>Вращение вкл/выкл</span><kbd>Space</kbd></div>
+  <div class="kv"><span>Поиск</span><kbd>/</kbd></div>
+  <div class="kv"><span>В избранное</span><kbd>F</kbd></div>
+  <div class="kv"><span>Настройки</span><kbd>S</kbd></div>
+  <div class="kv"><span>Закрыть</span><kbd>Esc</kbd></div>
+  <div class="kv"><span>Эта справка</span><kbd>?</kbd></div>
+  <button class="drawer-btn" style="margin-top:16px" onclick="hideShortcuts()">Закрыть</button>
 </div>
 
 <!-- Three.js -->
@@ -313,8 +558,11 @@
   const API_KEY = "fe2ef5c2a5f0219becf531585cccf96e";
   const BASE_GEO = "https://api.openweathermap.org/geo/1.0";
   const BASE_WEATHER = "https://api.openweathermap.org/data/2.5";
+  const BASE_AIR = "https://api.openweathermap.org/data/2.5/air_pollution";
+  const SUN_DIR_WORLD = new_normalized(5, 3, 5);
+  function new_normalized(x,y,z){ const l = Math.hypot(x,y,z); return {x:x/l,y:y/l,z:z/l}; }
 
-  let scene, camera, renderer, globe, atmosphere, clouds, stars;
+  let scene, camera, renderer, globe, atmosphere, clouds, clouds2, stars, sunSprite;
   let cityMarkers = [];
   let isRotating = true;
   let rotationSpeed = 0.0008;
@@ -322,6 +570,23 @@
   let previousMouse = { x: 0, y: 0 };
   let cameraDistance = 2.5;
   let raycaster, mouse;
+  let activeWeatherFx = null;
+  let clockTime = 0;
+
+  // ============ STATE / PERSISTENCE ============
+  const STATE = loadState();
+  function loadState() {
+    try {
+      return Object.assign({
+        unit: 'C', theme: 'dark', notifications: false, sound: false, vibrate: true, fx: true,
+        favorites: [], history: [], lastDigestDate: null
+      }, JSON.parse(localStorage.getItem('sintop_state') || '{}'));
+    } catch (e) { return { unit:'C', theme:'dark', notifications:false, sound:false, vibrate:true, fx:true, favorites:[], history:[], lastDigestDate:null }; }
+  }
+  function saveState() { localStorage.setItem('sintop_state', JSON.stringify(STATE)); }
+
+  let currentCity = null, lastWeatherData = null, lastForecastData = null, lastAlertedKey = null;
+  let deferredPrompt = null;
 
   // Города
   const russiaCities = [
@@ -372,105 +637,101 @@
     { name: "Астана", lat: 51.1694, lon: 71.4491 },
   ];
 
-  // ============ PROCEDURAL NOISE (Simple Value Noise) ============
-  function createNoiseTexture(size = 256) {
+  // ============ SHARED PROCEDURAL LAND FUNCTION ============
+  function landElevation(u, v) {
+    const nx = u * Math.PI * 2;
+    const ny = v * Math.PI;
+    let elevation = 0;
+    elevation += Math.sin(nx * 3) * Math.cos(ny * 2) * 0.3;
+    elevation += Math.sin(nx * 7 + 1) * Math.cos(ny * 5) * 0.15;
+    elevation += Math.sin(nx * 12) * Math.cos(ny * 8) * 0.08;
+    elevation += Math.sin((nx + ny) * 4) * 0.1;
+    const poleFactor = Math.abs(Math.cos(ny));
+    if (poleFactor > 0.85) elevation += (poleFactor - 0.85) * 3;
+    return (elevation + 1) / 2;
+  }
+
+  // ============ PROCEDURAL TEXTURES ============
+  function createNoiseTexture(size = 512) {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = size;
     const ctx = canvas.getContext('2d');
     const imageData = ctx.createImageData(size, size);
     const data = imageData.data;
-    
-    // Simple gradient-based "continents"
+
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
-        const u = x / size;
-        const v = y / size;
-        
-        // Procedural "landmass" using mathematical functions
-        const nx = u * Math.PI * 2;
-        const ny = v * Math.PI;
-        
-        // Combine several sine waves for organic look
-        let elevation = 0;
-        elevation += Math.sin(nx * 3) * Math.cos(ny * 2) * 0.3;
-        elevation += Math.sin(nx * 7 + 1) * Math.cos(ny * 5) * 0.15;
-        elevation += Math.sin(nx * 12) * Math.cos(ny * 8) * 0.08;
-        elevation += Math.sin((nx + ny) * 4) * 0.1;
-        
-        // Add polar ice caps
-        const poleFactor = Math.abs(Math.cos(ny));
-        if (poleFactor > 0.85) elevation += (poleFactor - 0.85) * 3;
-        
-        // Normalize
-        elevation = (elevation + 1) / 2;
-        
+        const u = x / size, v = y / size;
+        const elevation = landElevation(u, v);
         const i = (y * size + x) * 4;
-        
-        // Color based on elevation (water/land/ice)
         let r, g, b;
         if (elevation < 0.4) {
-          // Ocean: deep blue to light blue
           const t = elevation / 0.4;
-          r = Math.floor(10 + t * 30);
-          g = Math.floor(40 + t * 80);
-          b = Math.floor(100 + t * 100);
+          r = Math.floor(8 + t * 25); g = Math.floor(35 + t * 75); b = Math.floor(95 + t * 110);
+        } else if (elevation < 0.46) {
+          const t = (elevation - 0.4) / 0.06;
+          r = Math.floor(210 - t*90); g = Math.floor(200 - t*60); b = Math.floor(150 - t*80);
         } else if (elevation < 0.7) {
-          // Land: green to brown
-          const t = (elevation - 0.4) / 0.3;
-          r = Math.floor(50 + t * 100);
-          g = Math.floor(120 - t * 40);
-          b = Math.floor(50 + t * 30);
+          const t = (elevation - 0.46) / 0.24;
+          r = Math.floor(40 + t * 90); g = Math.floor(110 - t * 20); b = Math.floor(45 + t * 30);
         } else {
-          // Mountains/ice: white/gray
           const t = (elevation - 0.7) / 0.3;
-          r = g = b = Math.floor(180 + t * 75);
+          r = g = b = Math.floor(190 + t * 65);
         }
-        
-        data[i] = r;
-        data[i+1] = g;
-        data[i+2] = b;
-        data[i+3] = 255;
+        data[i] = r; data[i+1] = g; data[i+2] = b; data[i+3] = 255;
       }
     }
-    
     ctx.putImageData(imageData, 0, 0);
     const texture = new THREE.CanvasTexture(canvas);
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
     return texture;
   }
 
-  function createCloudNoiseTexture(size = 128) {
+  function createNightTexture(size = 512) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#000005';
+    ctx.fillRect(0, 0, size, size);
+    for (let y = 0; y < size; y += 2) {
+      for (let x = 0; x < size; x += 2) {
+        const u = x / size, v = y / size;
+        const elevation = landElevation(u, v);
+        if (elevation > 0.44 && elevation < 0.7 && Math.random() < 0.045) {
+          const b = 0.5 + Math.random() * 0.5;
+          ctx.fillStyle = `rgba(255, ${Math.floor(200 + b*40)}, ${Math.floor(120 + b*60)}, ${b})`;
+          const s = Math.random() < 0.15 ? 2 : 1;
+          ctx.fillRect(x, y, s, s);
+        }
+      }
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    return texture;
+  }
+
+  function createCloudNoiseTexture(size = 256, seedOffset = 0) {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = size;
     const ctx = canvas.getContext('2d');
     const imageData = ctx.createImageData(size, size);
     const data = imageData.data;
-    
+
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
-        const u = x / size;
-        const v = y / size;
-        
-        // Cloud noise using layered sine waves
+        const u = x / size, v = y / size;
         let cloud = 0;
-        cloud += Math.sin(u * 20 + v * 15) * 0.3;
-        cloud += Math.sin(u * 35 - v * 25 + 2) * 0.2;
-        cloud += Math.sin(u * 50 + v * 40) * 0.15;
+        cloud += Math.sin(u * 20 + v * 15 + seedOffset) * 0.3;
+        cloud += Math.sin(u * 35 - v * 25 + 2 + seedOffset) * 0.2;
+        cloud += Math.sin(u * 50 + v * 40 + seedOffset) * 0.15;
         cloud = (cloud + 1) / 2;
-        
-        // Threshold for wispy clouds
         cloud = Math.pow(cloud, 2.5);
         if (cloud < 0.15) cloud = 0;
-        
         const i = (y * size + x) * 4;
         const alpha = Math.floor(cloud * 255);
-        data[i] = 255;
-        data[i+1] = 255;
-        data[i+2] = 255;
-        data[i+3] = alpha;
+        data[i] = 255; data[i+1] = 255; data[i+2] = 255; data[i+3] = alpha;
       }
     }
-    
     ctx.putImageData(imageData, 0, 0);
     const texture = new THREE.CanvasTexture(canvas);
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
@@ -498,48 +759,70 @@
     raycaster = new THREE.Raycaster();
     mouse = new THREE.Vector2();
 
-    // Lights
-    const ambientLight = new THREE.AmbientLight(0x404060, 0.45);
+    const ambientLight = new THREE.AmbientLight(0x404060, 0.35);
     scene.add(ambientLight);
 
-    const sunLight = new THREE.DirectionalLight(0xffffff, 1.8);
+    const sunLight = new THREE.DirectionalLight(0xfff4e0, 1.9);
     sunLight.position.set(5, 3, 5);
     scene.add(sunLight);
 
-    const backLight = new THREE.DirectionalLight(0x4488ff, 0.4);
+    const backLight = new THREE.DirectionalLight(0x4488ff, 0.35);
     backLight.position.set(-5, -3, -5);
     scene.add(backLight);
 
-    // Create procedural globe (NO TEXTURE FILES!)
     createProceduralGlobe();
     createAtmosphere();
     createProceduralClouds();
+    createSun();
     createStars();
     createCityMarkers();
 
     setupEventListeners();
-    
-    // Instant ready - no loading screen needed!
-    setTimeout(() => {
-      updateStatus('Готово • ' + russiaCities.length + ' городов');
-    }, 300);
+
+    setTimeout(() => { updateStatus('Готово • ' + russiaCities.length + ' городов'); }, 300);
 
     animate();
     container.focus();
   }
 
-  // ============ PROCEDURAL GLOBE ============
+  // ============ PROCEDURAL GLOBE (day/night shader) ============
   function createProceduralGlobe() {
-    // Generate procedural earth texture
-    const earthTexture = createNoiseTexture(256);
-    const specularTexture = createNoiseTexture(128); // For water shininess
+    const dayTexture = createNoiseTexture(512);
+    const nightTexture = createNightTexture(512);
 
-    const geometry = new THREE.SphereGeometry(1, 64, 64);
-    const material = new THREE.MeshPhongMaterial({
-      map: earthTexture,
-      specularMap: specularTexture,
-      specular: new THREE.Color(0x334455),
-      shininess: 15,
+    const geometry = new THREE.SphereGeometry(1, 96, 96);
+    const material = new THREE.ShaderMaterial({
+      uniforms: {
+        dayTexture: { value: dayTexture },
+        nightTexture: { value: nightTexture },
+        sunDirection: { value: new THREE.Vector3(SUN_DIR_WORLD.x, SUN_DIR_WORLD.y, SUN_DIR_WORLD.z) },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        varying vec3 vWorldNormal;
+        void main() {
+          vUv = uv;
+          vWorldNormal = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D dayTexture;
+        uniform sampler2D nightTexture;
+        uniform vec3 sunDirection;
+        varying vec2 vUv;
+        varying vec3 vWorldNormal;
+        void main() {
+          float intensity = dot(normalize(vWorldNormal), normalize(sunDirection));
+          float mixFactor = smoothstep(-0.18, 0.18, intensity);
+          vec3 dayColor = texture2D(dayTexture, vUv).rgb;
+          vec3 nightColor = texture2D(nightTexture, vUv).rgb;
+          vec3 color = mix(nightColor, dayColor * (0.55 + 0.55 * max(intensity, 0.0)), mixFactor);
+          float terminatorGlow = 1.0 - smoothstep(0.0, 0.22, abs(intensity));
+          color += vec3(1.0, 0.55, 0.25) * terminatorGlow * 0.18;
+          gl_FragColor = vec4(color, 1.0);
+        }
+      `,
     });
 
     globe = new THREE.Mesh(geometry, material);
@@ -550,15 +833,10 @@
   // ============ ATMOSPHERE ============
   function createAtmosphere() {
     const geometry = new THREE.SphereGeometry(1.18, 64, 64);
-    
     const material = new THREE.ShaderMaterial({
-      uniforms: {
-        time: { value: 0 },
-        intensity: { value: 0.9 }
-      },
+      uniforms: { time: { value: 0 }, intensity: { value: 0.9 } },
       vertexShader: `
-        varying vec3 vNormal;
-        varying vec3 vPosition;
+        varying vec3 vNormal; varying vec3 vPosition;
         void main() {
           vNormal = normalize(normalMatrix * normal);
           vPosition = (modelViewMatrix * vec4(position, 1.0)).xyz;
@@ -566,47 +844,60 @@
         }
       `,
       fragmentShader: `
-        uniform float time;
-        uniform float intensity;
-        varying vec3 vNormal;
-        varying vec3 vPosition;
+        uniform float time; uniform float intensity;
+        varying vec3 vNormal; varying vec3 vPosition;
         void main() {
           vec3 viewDir = normalize(-vPosition);
           float rim = 1.0 - max(0.0, dot(viewDir, vNormal));
           float atmosphere = pow(rim, 2.5) * intensity;
-          vec3 atmosphereColor = mix(
-            vec3(0.2, 0.4, 0.9),
-            vec3(0.4, 0.6, 1.0),
-            sin(time * 0.1) * 0.1 + 0.5
-          );
+          vec3 atmosphereColor = mix(vec3(0.2, 0.4, 0.9), vec3(0.4, 0.6, 1.0), sin(time * 0.1) * 0.1 + 0.5);
           gl_FragColor = vec4(atmosphereColor, atmosphere * 0.85);
         }
       `,
-      transparent: true,
-      side: THREE.BackSide,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      transparent: true, side: THREE.BackSide, depthWrite: false, blending: THREE.AdditiveBlending,
     });
-
     atmosphere = new THREE.Mesh(geometry, material);
     scene.add(atmosphere);
   }
 
-  // ============ PROCEDURAL CLOUDS ============
+  // ============ CLOUDS (two parallax layers) ============
   function createProceduralClouds() {
-    const cloudTexture = createCloudNoiseTexture(128);
-
+    const cloudTexture = createCloudNoiseTexture(256, 0);
     const cloudGeometry = new THREE.SphereGeometry(1.015, 64, 64);
     const cloudMaterial = new THREE.MeshPhongMaterial({
-      map: cloudTexture,
-      transparent: true,
-      opacity: 0.35,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      map: cloudTexture, transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending,
     });
-
     clouds = new THREE.Mesh(cloudGeometry, cloudMaterial);
     globe.add(clouds);
+
+    const cloudTexture2 = createCloudNoiseTexture(200, 7.3);
+    const cloudGeometry2 = new THREE.SphereGeometry(1.028, 48, 48);
+    const cloudMaterial2 = new THREE.MeshPhongMaterial({
+      map: cloudTexture2, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending,
+    });
+    clouds2 = new THREE.Mesh(cloudGeometry2, cloudMaterial2);
+    globe.add(clouds2);
+  }
+
+  // ============ SUN SPRITE ============
+  function createSun() {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    const grad = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+    grad.addColorStop(0, 'rgba(255,250,220,1)');
+    grad.addColorStop(0.25, 'rgba(255,220,150,0.9)');
+    grad.addColorStop(0.6, 'rgba(255,180,80,0.25)');
+    grad.addColorStop(1, 'rgba(255,150,50,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 256);
+    const texture = new THREE.CanvasTexture(canvas);
+    const material = new THREE.SpriteMaterial({ map: texture, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+    sunSprite = new THREE.Sprite(material);
+    sunSprite.scale.set(2.2, 2.2, 1);
+    const d = 20;
+    sunSprite.position.set(SUN_DIR_WORLD.x * d, SUN_DIR_WORLD.y * d, SUN_DIR_WORLD.z * d);
+    scene.add(sunSprite);
   }
 
   // ============ STARS ============
@@ -621,23 +912,17 @@
       const r = 60 + Math.random() * 140;
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.acos(2 * Math.random() - 1);
-
       positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
       positions[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
       positions[i * 3 + 2] = r * Math.cos(phi);
-
       const colorType = Math.random();
       let color;
       if (colorType < 0.7) color = new THREE.Color(0.95, 0.95, 1.0);
       else if (colorType < 0.9) color = new THREE.Color(0.8, 0.9, 1.0);
       else color = new THREE.Color(1.0, 0.95, 0.8);
-      
-      colors[i * 3] = color.r;
-      colors[i * 3 + 1] = color.g;
-      colors[i * 3 + 2] = color.b;
+      colors[i * 3] = color.r; colors[i * 3 + 1] = color.g; colors[i * 3 + 2] = color.b;
       sizes[i] = Math.random() * 0.3 + 0.1;
     }
-
     starGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     starGeometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     starGeometry.setAttribute('size', new THREE.BufferAttribute(sizes, 1));
@@ -645,10 +930,7 @@
     const starMaterial = new THREE.ShaderMaterial({
       uniforms: { pixelRatio: { value: Math.min(window.devicePixelRatio, 2) } },
       vertexShader: `
-        attribute float size;
-        attribute vec3 color;
-        varying vec3 vColor;
-        uniform float pixelRatio;
+        attribute float size; attribute vec3 color; varying vec3 vColor; uniform float pixelRatio;
         void main() {
           vColor = color;
           vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
@@ -665,11 +947,8 @@
           gl_FragColor = vec4(vColor, alpha * 0.9);
         }
       `,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     });
-
     stars = new THREE.Points(starGeometry, starMaterial);
     scene.add(stars);
   }
@@ -692,37 +971,149 @@
       markerGroup.userData = { city: city };
 
       const dotGeometry = new THREE.SphereGeometry(0.018, 16, 16);
-      const dotMaterial = new THREE.MeshBasicMaterial({
-        color: new THREE.Color(0.3, 0.5, 1.0),
-        transparent: true, opacity: 0.95,
-      });
+      const dotMaterial = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 0.5, 1.0), transparent: true, opacity: 0.95 });
       const dot = new THREE.Mesh(dotGeometry, dotMaterial);
       markerGroup.add(dot);
 
       const ringGeometry = new THREE.RingGeometry(0.025, 0.04, 24);
-      const ringMaterial = new THREE.MeshBasicMaterial({
-        color: new THREE.Color(0.4, 0.6, 1.0),
-        transparent: true, opacity: 0.6,
-        side: THREE.DoubleSide,
-      });
+      const ringMaterial = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.4, 0.6, 1.0), transparent: true, opacity: 0.6, side: THREE.DoubleSide });
       const ring = new THREE.Mesh(ringGeometry, ringMaterial);
       ring.rotation.x = Math.PI / 2;
       ring.userData = { isPulse: true, phase: Math.random() * Math.PI * 2 };
       markerGroup.add(ring);
 
       const tempGeometry = new THREE.SphereGeometry(0.012, 12, 12);
-      const tempMaterial = new THREE.MeshBasicMaterial({
-        color: new THREE.Color(0.2, 0.8, 0.4),
-        transparent: true, opacity: 0,
-      });
+      const tempMaterial = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 0.8, 0.4), transparent: true, opacity: 0 });
       const tempDot = new THREE.Mesh(tempGeometry, tempMaterial);
       tempDot.position.z = 0.03;
       tempDot.userData = { isTemp: true };
       markerGroup.add(tempDot);
 
+      const fxGroup = new THREE.Group();
+      markerGroup.add(fxGroup);
+
       markerGroup.lookAt(new THREE.Vector3(0, 0, 0));
       globe.add(markerGroup);
-      cityMarkers.push({ group: markerGroup, dot, ring, tempDot, city });
+      cityMarkers.push({ group: markerGroup, dot, ring, tempDot, fxGroup, city });
+    });
+  }
+
+  // ============ WEATHER FX ON GLOBE ============
+  function clearWeatherFx(marker) {
+    while (marker.fxGroup.children.length) {
+      const child = marker.fxGroup.children.pop();
+      child.geometry && child.geometry.dispose();
+      child.material && child.material.dispose();
+      marker.fxGroup.remove(child);
+    }
+    marker.fxGroup.userData.type = null;
+  }
+
+  function setWeatherFx(marker, weatherId, windSpeed) {
+    clearWeatherFx(marker);
+    if (!STATE.fx) return;
+    let type = 'none';
+    if (weatherId >= 200 && weatherId < 300) type = 'storm';
+    else if ((weatherId >= 300 && weatherId < 600)) type = 'rain';
+    else if (weatherId >= 600 && weatherId < 700) type = 'snow';
+    else if (weatherId === 800) type = 'sun';
+    else if (weatherId > 800) type = 'clouds';
+    if (windSpeed >= 18) type = 'storm';
+    marker.fxGroup.userData.type = type;
+    marker.fxGroup.userData.phase = 0;
+
+    if (type === 'rain' || type === 'snow') {
+      const count = 90;
+      const positions = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        const r = Math.random() * 0.045;
+        const a = Math.random() * Math.PI * 2;
+        positions[i*3] = Math.cos(a) * r;
+        positions[i*3+1] = Math.random() * 0.09 + 0.03;
+        positions[i*3+2] = Math.sin(a) * r;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const mat = new THREE.PointsMaterial({
+        color: type === 'snow' ? 0xffffff : 0x8ec9ff, size: type === 'snow' ? 0.006 : 0.004,
+        transparent: true, opacity: 0.9, depthWrite: false,
+      });
+      const points = new THREE.Points(geo, mat);
+      points.userData.isPrecip = true;
+      marker.fxGroup.add(points);
+    } else if (type === 'storm') {
+      const count = 140;
+      const positions = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        const t = i / count;
+        const r = 0.01 + t * 0.05;
+        const a = t * Math.PI * 8;
+        positions[i*3] = Math.cos(a) * r;
+        positions[i*3+1] = 0.02 + t * 0.06;
+        positions[i*3+2] = Math.sin(a) * r;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const mat = new THREE.PointsMaterial({ color: 0xdfe7ff, size: 0.0055, transparent: true, opacity: 0.85, depthWrite: false });
+      const spiral = new THREE.Points(geo, mat);
+      spiral.userData.isSpiral = true;
+      marker.fxGroup.add(spiral);
+
+      const flashLight = new THREE.PointLight(0xaaccff, 0, 0.3);
+      flashLight.position.set(0, 0.05, 0);
+      flashLight.userData.isFlash = true;
+      marker.fxGroup.add(flashLight);
+    } else if (type === 'sun') {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 64;
+      const ctx = canvas.getContext('2d');
+      const grad = ctx.createRadialGradient(32,32,0,32,32,32);
+      grad.addColorStop(0, 'rgba(255,235,150,0.95)');
+      grad.addColorStop(1, 'rgba(255,200,80,0)');
+      ctx.fillStyle = grad; ctx.fillRect(0,0,64,64);
+      const texture = new THREE.CanvasTexture(canvas);
+      const mat = new THREE.SpriteMaterial({ map: texture, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set(0.09, 0.09, 1);
+      sprite.position.set(0, 0.05, 0);
+      sprite.userData.isSunGlow = true;
+      marker.fxGroup.add(sprite);
+    } else if (type === 'clouds') {
+      const geo = new THREE.SphereGeometry(0.02, 8, 8);
+      const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5 });
+      const puff = new THREE.Mesh(geo, mat);
+      puff.position.set(0, 0.04, 0);
+      puff.userData.isPuff = true;
+      marker.fxGroup.add(puff);
+    }
+  }
+
+  function updateWeatherFx(dt) {
+    cityMarkers.forEach(marker => {
+      const type = marker.fxGroup.userData.type;
+      if (!type || type === 'none') return;
+      marker.fxGroup.children.forEach(child => {
+        if (child.userData.isPrecip) {
+          const pos = child.geometry.attributes.position;
+          for (let i = 0; i < pos.count; i++) {
+            let y = pos.getY(i) - dt * (type === 'snow' ? 0.03 : 0.09);
+            if (y < 0.015) y = 0.11;
+            pos.setY(i, y);
+          }
+          pos.needsUpdate = true;
+        }
+        if (child.userData.isSpiral) { child.rotation.y += dt * 2.2; }
+        if (child.userData.isFlash) {
+          marker.fxGroup.userData.phase += dt;
+          const p = marker.fxGroup.userData.phase;
+          child.intensity = (Math.sin(p * 6) > 0.9 && Math.random() > 0.5) ? 1.4 : 0;
+        }
+        if (child.userData.isSunGlow) {
+          const s = 0.09 + Math.sin(clockTime * 1.5) * 0.008;
+          child.scale.set(s, s, 1);
+        }
+        if (child.userData.isPuff) { child.rotation.y += dt * 0.3; }
+      });
     });
   }
 
@@ -739,16 +1130,27 @@
     container.addEventListener('touchend', onTouchEnd);
     container.addEventListener('keydown', onKeyDown);
     window.addEventListener('resize', onResize);
-    
+    window.addEventListener('keydown', onGlobalKeyDown);
+
     document.getElementById('cityInput').addEventListener('input', onSearchInput);
-    document.getElementById('cityInput').addEventListener('keypress', (e) => {
-      if (e.key === 'Enter') searchCity();
-    });
-    
+    document.getElementById('cityInput').addEventListener('focus', onSearchFocus);
+    document.getElementById('cityInput').addEventListener('keypress', (e) => { if (e.key === 'Enter') searchCity(); });
+
     document.addEventListener('click', (e) => {
-      if (!e.target.closest('.search-box')) {
-        document.getElementById('suggestions').classList.remove('active');
-      }
+      if (!e.target.closest('.search-box')) document.getElementById('suggestions').classList.remove('active');
+    });
+
+    setupDragHandle();
+    window.addEventListener('online', updateOnlineStatus);
+    window.addEventListener('offline', updateOnlineStatus);
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      document.getElementById('installBtn').classList.remove('hidden');
+    });
+    window.addEventListener('appinstalled', () => {
+      document.getElementById('installBtn').classList.add('hidden');
+      toast('Приложение установлено', 'success');
     });
   }
 
@@ -760,7 +1162,6 @@
     globe.rotation.y += deltaX * 0.004;
     globe.rotation.x += deltaY * 0.004;
     globe.rotation.x = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, globe.rotation.x));
-    if (clouds) clouds.rotation.y += deltaX * 0.004;
     previousMouse.x = e.clientX; previousMouse.y = e.clientY;
   }
   function onMouseUp() { isDragging = false; }
@@ -782,7 +1183,7 @@
       if (obj.userData.city) { flyToCity(obj.userData.city); break; }
     }
   }
-  
+
   let touchStart = null, pinchStartDist = 0;
   function onTouchStart(e) {
     if (e.touches.length === 1) {
@@ -801,7 +1202,6 @@
       globe.rotation.y += deltaX * 0.004;
       globe.rotation.x += deltaY * 0.004;
       globe.rotation.x = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, globe.rotation.x));
-      if (clouds) clouds.rotation.y += deltaX * 0.004;
       previousMouse.x = e.touches[0].clientX; previousMouse.y = e.touches[0].clientY;
     } else if (e.touches.length === 2) {
       const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
@@ -811,19 +1211,51 @@
       pinchStartDist = dist;
     }
   }
-  function onTouchEnd() { isDragging = false; touchStart = null; pinchStartDist = 0; }
-  
+  function onTouchEnd(e) {
+    isDragging = false;
+    if (touchStart && e.changedTouches && e.changedTouches.length === 1) {
+      const dx = e.changedTouches[0].clientX - touchStart.x;
+      const dy = e.changedTouches[0].clientY - touchStart.y;
+      if (Math.hypot(dx, dy) < 6) {
+        mouse.x = (touchStart.x / window.innerWidth) * 2 - 1;
+        mouse.y = -(touchStart.y / window.innerHeight) * 2 + 1;
+        raycaster.setFromCamera(mouse, camera);
+        const intersects = raycaster.intersectObjects(globe.children, true);
+        for (let intersect of intersects) {
+          let obj = intersect.object;
+          while (obj.parent && !obj.userData.city) obj = obj.parent;
+          if (obj.userData.city) { flyToCity(obj.userData.city); break; }
+        }
+      }
+    }
+    touchStart = null; pinchStartDist = 0;
+  }
+
   function onKeyDown(e) {
     const speed = 0.05;
-    switch(e.key) {
+    switch (e.key) {
       case 'ArrowLeft': globe.rotation.y -= speed; break;
       case 'ArrowRight': globe.rotation.y += speed; break;
       case 'ArrowUp': globe.rotation.x = Math.min(globe.rotation.x + speed, Math.PI/2.2); break;
       case 'ArrowDown': globe.rotation.x = Math.max(globe.rotation.x - speed, -Math.PI/2.2); break;
+    }
+  }
+  function onGlobalKeyDown(e) {
+    const tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'input') {
+      if (e.key === 'Escape') { e.target.blur(); document.getElementById('suggestions').classList.remove('active'); }
+      return;
+    }
+    switch (e.key) {
       case '+': case '=': zoomIn(); break;
       case '-': case '_': zoomOut(); break;
       case 'r': case 'R': resetView(); break;
-      case ' ': toggleRotation(); break;
+      case ' ': e.preventDefault(); toggleRotation(); break;
+      case '/': e.preventDefault(); document.getElementById('cityInput').focus(); break;
+      case 'f': case 'F': toggleFavoriteCurrent(); break;
+      case 's': case 'S': openSettings(); break;
+      case '?': showShortcuts(); break;
+      case 'Escape': closeAllOverlays(); break;
     }
   }
   function onResize() {
@@ -831,22 +1263,43 @@
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
   }
-  
+
+  function onSearchFocus() {
+    if (document.getElementById('cityInput').value.trim().length > 0) return;
+    renderHistorySuggestions();
+  }
+  function renderHistorySuggestions() {
+    if (!STATE.history.length) return;
+    const list = document.getElementById('suggestions');
+    list.innerHTML = '';
+    STATE.history.slice(0, 6).forEach(h => {
+      const item = document.createElement('li');
+      item.className = 'suggestion-item';
+      item.innerHTML = `<span class="suggestion-name">🕘 ${h.name}</span><span class="suggestion-meta">недавнее</span>`;
+      item.onclick = () => { document.getElementById('cityInput').value = h.name; list.classList.remove('active'); flyToCity(h); };
+      list.appendChild(item);
+    });
+    list.classList.add('active');
+  }
+
   function onSearchInput(e) {
     clearTimeout(window.searchDebounce);
     const query = e.target.value.trim();
-    if (query.length < 3) { document.getElementById('suggestions').classList.remove('active'); return; }
+    if (query.length < 3) {
+      if (query.length === 0) renderHistorySuggestions(); else document.getElementById('suggestions').classList.remove('active');
+      return;
+    }
     window.searchDebounce = setTimeout(() => fetchSuggestions(query), 400);
   }
-  
+
   async function fetchSuggestions(query) {
     try {
-      const res = await fetch(`${BASE_GEO}/direct?q=${query}&limit=6&appid=${API_KEY}`);
+      const res = await fetch(`${BASE_GEO}/direct?q=${encodeURIComponent(query)}&limit=6&appid=${API_KEY}`);
       const data = await res.json();
       renderSuggestions(data);
-    } catch (err) { console.error('Search error:', err); }
+    } catch (err) { console.error('Search error:', err); toast('Ошибка поиска города', 'error'); }
   }
-  
+
   function renderSuggestions(cities) {
     const list = document.getElementById('suggestions');
     list.innerHTML = '';
@@ -866,11 +1319,29 @@
     });
     list.classList.add('active');
   }
-  
+
   function searchCity() {
     const query = document.getElementById('cityInput').value.trim();
     if (query.length < 3) return;
     fetchSuggestions(query);
+  }
+
+  // ============ GEOLOCATION ============
+  function useMyLocation() {
+    if (!navigator.geolocation) { toast('Геолокация не поддерживается', 'error'); return; }
+    updateStatus('Определение местоположения...');
+    navigator.geolocation.getCurrentPosition(async (pos) => {
+      const { latitude: lat, longitude: lon } = pos.coords;
+      try {
+        const res = await fetch(`${BASE_GEO}/reverse?lat=${lat}&lon=${lon}&limit=1&appid=${API_KEY}`);
+        const data = await res.json();
+        const name = (data[0] && (data[0].local_names?.ru || data[0].name)) || 'Моё местоположение';
+        flyToCity({ name, lat, lon });
+      } catch (err) { flyToCity({ name: 'Моё местоположение', lat, lon }); }
+    }, (err) => {
+      updateStatus('Не удалось определить местоположение', 'error');
+      toast('Доступ к геолокации не предоставлен', 'error');
+    }, { timeout: 8000 });
   }
 
   // ============ FLY TO CITY ============
@@ -883,7 +1354,7 @@
     const startZoom = cameraDistance, endZoom = 1.9;
     let progress = 0;
     const duration = 70;
-    
+
     function animateFly() {
       progress += 1 / duration;
       if (progress > 1) progress = 1;
@@ -896,10 +1367,13 @@
       else loadCityWeather(city);
     }
     animateFly();
+    addToHistory(city);
   }
 
   // ============ LOAD WEATHER ============
   async function loadCityWeather(city) {
+    currentCity = city;
+    showSkeleton();
     try {
       updateStatus('Загрузка погоды...');
       const res = await fetch(`${BASE_WEATHER}/weather?lat=${city.lat}&lon=${city.lon}&units=metric&lang=ru&appid=${API_KEY}`);
@@ -907,42 +1381,151 @@
       const data = await res.json();
       const forecastRes = await fetch(`${BASE_WEATHER}/forecast?lat=${city.lat}&lon=${city.lon}&units=metric&lang=ru&appid=${API_KEY}`);
       const forecastData = await forecastRes.json();
-      showWeatherPanel(data, forecastData, city.name);
+      lastWeatherData = data; lastForecastData = forecastData;
+      renderWeatherPanel(city.name, data, forecastData);
       updateCityMarker(city, data);
+      fetchAqi(city.lat, city.lon);
+      checkSevereWeather(city.name, data);
       updateStatus('Данные обновлены');
+      playBeep();
     } catch (err) {
       console.error('Weather error:', err);
       updateStatus('Ошибка загрузки погоды', 'error');
+      toast('Не удалось загрузить погоду для ' + city.name, 'error');
     }
   }
 
-  function showWeatherPanel(data, forecast, cityName) {
+  function showSkeleton() {
+    ['wpTemp','wpDesc','wpHumidity','wpWind','wpPressure'].forEach(id => {
+      const el = document.getElementById(id);
+      el.classList.add('skeleton'); el.style.color = 'transparent';
+    });
+    document.getElementById('weatherPanel').classList.add('active');
+  }
+  function hideSkeleton() {
+    ['wpTemp','wpDesc','wpHumidity','wpWind','wpPressure'].forEach(id => {
+      const el = document.getElementById(id);
+      el.classList.remove('skeleton'); el.style.color = '';
+    });
+  }
+
+  function convertTemp(c) { return STATE.unit === 'F' ? Math.round(c * 9/5 + 32) : Math.round(c); }
+
+  function renderWeatherPanel(cityName, data, forecast) {
+    hideSkeleton();
     document.getElementById('wpCity').textContent = cityName;
-    document.getElementById('wpCountry').textContent = data.sys.country;
-    document.getElementById('wpTemp').textContent = `${Math.round(data.main.temp)}°`;
-    document.getElementById('wpFeels').textContent = Math.round(data.main.feels_like);
+    document.getElementById('wpCountry').textContent = data.sys.country || '';
+    document.getElementById('wpTemp').textContent = `${convertTemp(data.main.temp)}°`;
+    document.getElementById('wpFeels').textContent = convertTemp(data.main.feels_like);
+    document.querySelectorAll('.unit-suffix').forEach(el => el.textContent = STATE.unit);
     document.getElementById('wpDesc').textContent = data.weather[0].description;
     document.getElementById('wpIcon').src = `https://openweathermap.org/img/wn/${data.weather[0].icon}@4x.png`;
     document.getElementById('wpTime').textContent = new Date().toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'});
     document.getElementById('wpHumidity').textContent = `${data.main.humidity}%`;
     document.getElementById('wpWind').textContent = `${data.wind.speed} м/с`;
     document.getElementById('wpPressure').textContent = `${Math.round(data.main.pressure * 0.750062)} мм`;
-    document.getElementById('wpSunrise').textContent = new Date(data.sys.sunrise * 1000).toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'});
-    document.getElementById('wpSunset').textContent = new Date(data.sys.sunset * 1000).toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'});
+    const sunriseD = new Date(data.sys.sunrise * 1000), sunsetD = new Date(data.sys.sunset * 1000);
+    document.getElementById('wpSunrise').textContent = sunriseD.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'});
+    document.getElementById('wpSunset').textContent = sunsetD.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'});
     document.getElementById('wpClouds').textContent = `${data.clouds.all}%`;
-    
+
+    document.getElementById('sunArcRise').textContent = sunriseD.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'});
+    document.getElementById('sunArcSet').textContent = sunsetD.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'});
+    const now = Date.now() / 1000;
+    let pct = ((now - data.sys.sunrise) / (data.sys.sunset - data.sys.sunrise)) * 100;
+    pct = Math.max(0, Math.min(100, pct));
+    document.getElementById('sunDot').style.left = pct + '%';
+
+    const dirs = ['С','ССВ','СВ','ВСВ','В','ВЮВ','ЮВ','ЮЮВ','Ю','ЮЮЗ','ЮЗ','ЗЮЗ','З','ЗСЗ','СЗ','ССЗ'];
+    const deg = data.wind.deg || 0;
+    document.getElementById('windArrow').style.transform = `rotate(${deg}deg)`;
+    document.getElementById('windDir').textContent = dirs[Math.round(deg / 22.5) % 16];
+    document.getElementById('windSpeedTxt').textContent = `${data.wind.speed} м/с`;
+
+    document.getElementById('wpUv').textContent = estimateUv(data);
+
+    renderHourly(forecast);
+    renderDaily(forecast);
+
+    const isFav = STATE.favorites.some(f => f.name === cityName);
+    const favBtn = document.getElementById('favToggle');
+    favBtn.textContent = isFav ? '★' : '☆';
+    favBtn.classList.toggle('active', isFav);
+
+    document.getElementById('weatherPanel').classList.add('active');
+    setWeatherFx(cityMarkerFor(cityName), data.weather[0].id, data.wind.speed);
+  }
+
+  function cityMarkerFor(name) { return cityMarkers.find(m => m.city.name === name) || { fxGroup: new THREE.Group() }; }
+
+  function estimateUv(data) {
+    if (!currentCity) return '--';
+    const lat = currentCity.lat * Math.PI / 180;
+    const now = new Date();
+    const start = new Date(now.getFullYear(), 0, 0);
+    const dayOfYear = Math.floor((now - start) / 86400000);
+    const declination = 23.45 * Math.PI/180 * Math.sin((360/365) * (dayOfYear - 81) * Math.PI/180);
+    const solarTime = now.getUTCHours() + now.getUTCMinutes()/60 + currentCity.lon / 15;
+    const hourAngle = (solarTime - 12) * 15 * Math.PI/180;
+    const elevation = Math.asin(Math.sin(lat)*Math.sin(declination) + Math.cos(lat)*Math.cos(declination)*Math.cos(hourAngle));
+    let uv = Math.max(0, 12 * Math.sin(elevation));
+    uv *= (1 - (data.clouds.all / 100) * 0.75);
+    return Math.round(Math.max(0, Math.min(11, uv)));
+  }
+
+  async function fetchAqi(lat, lon) {
+    const box = document.getElementById('wpAqiBox');
+    try {
+      const res = await fetch(`${BASE_AIR}?lat=${lat}&lon=${lon}&appid=${API_KEY}`);
+      const data = await res.json();
+      const aqi = data.list[0].main.aqi;
+      const labels = { 1:'Хорошо', 2:'Неплохо', 3:'Умеренно', 4:'Плохо', 5:'Оч. плохо' };
+      document.getElementById('wpAqi').textContent = labels[aqi] || '--';
+      box.classList.remove('hidden');
+    } catch (err) { box.classList.add('hidden'); }
+  }
+
+  function renderHourly(forecast) {
     const hourlyScroll = document.getElementById('hourlyScroll');
     hourlyScroll.innerHTML = '';
     forecast.list.slice(0, 10).forEach(item => {
       const time = new Date(item.dt * 1000).toLocaleTimeString('ru-RU', {hour:'2-digit'});
-      const temp = Math.round(item.main.temp);
+      const temp = convertTemp(item.main.temp);
       const icon = getIcon(item.weather[0].icon);
       const el = document.createElement('div');
       el.className = 'hour-item';
       el.innerHTML = `<div class="time">${time}</div><div class="icon">${icon}</div><div class="temp">${temp}°</div>`;
       hourlyScroll.appendChild(el);
     });
-    document.getElementById('weatherPanel').classList.add('active');
+  }
+
+  function renderDaily(forecast) {
+    const days = {};
+    forecast.list.forEach(item => {
+      const d = new Date(item.dt * 1000);
+      const key = d.toLocaleDateString('ru-RU');
+      if (!days[key]) days[key] = { items: [], date: d };
+      days[key].items.push(item);
+    });
+    const list = document.getElementById('dailyList');
+    list.innerHTML = '';
+    Object.values(days).slice(0, 5).forEach(day => {
+      const temps = day.items.map(i => i.main.temp);
+      const min = convertTemp(Math.min(...temps)), max = convertTemp(Math.max(...temps));
+      const midday = day.items.reduce((a, b) => Math.abs(new Date(b.dt*1000).getHours()-13) < Math.abs(new Date(a.dt*1000).getHours()-13) ? b : a);
+      const el = document.createElement('div');
+      el.className = 'day-item';
+      el.innerHTML = `<span class="dname">${day.date.toLocaleDateString('ru-RU', {weekday:'short', day:'numeric', month:'short'})}</span><span class="dicon">${getIcon(midday.weather[0].icon)}</span><span class="drange">${min}° / ${max}°</span>`;
+      list.appendChild(el);
+    });
+  }
+
+  function switchForecastTab(tab) {
+    document.getElementById('tabHourly').classList.toggle('active', tab === 'hourly');
+    document.getElementById('tabDaily').classList.toggle('active', tab === 'daily');
+    document.getElementById('hourlyScroll').classList.toggle('hidden', tab !== 'hourly');
+    document.getElementById('dailyList').classList.toggle('hidden', tab !== 'daily');
+    vibrate(10);
   }
 
   function updateCityMarker(city, data) {
@@ -953,7 +1536,7 @@
     else if (temp < 10) { color = new THREE.Color(0.2, 0.7, 0.5); tempColor = new THREE.Color(0.3, 0.9, 0.6); }
     else if (temp < 20) { color = new THREE.Color(0.9, 0.7, 0.2); tempColor = new THREE.Color(1.0, 0.8, 0.3); }
     else { color = new THREE.Color(0.9, 0.3, 0.3); tempColor = new THREE.Color(1.0, 0.4, 0.4); }
-    
+
     cityMarkers.forEach(marker => {
       if (marker.city.name === city.name) {
         marker.dot.material.color.copy(color);
@@ -980,41 +1563,266 @@
     return map[code] || '🌡';
   }
 
-  function zoomIn() { cameraDistance = Math.max(1.4, cameraDistance - 0.4); camera.position.z = cameraDistance; }
-  function zoomOut() { cameraDistance = Math.min(6, cameraDistance + 0.4); camera.position.z = cameraDistance; }
+  // ============ FAVORITES / HISTORY ============
+  function toggleFavoriteCurrent() {
+    if (!currentCity) return;
+    const idx = STATE.favorites.findIndex(f => f.name === currentCity.name);
+    if (idx >= 0) STATE.favorites.splice(idx, 1);
+    else STATE.favorites.unshift({ name: currentCity.name, lat: currentCity.lat, lon: currentCity.lon });
+    STATE.favorites = STATE.favorites.slice(0, 12);
+    saveState(); renderFavChips();
+    const favBtn = document.getElementById('favToggle');
+    const isFav = idx < 0;
+    favBtn.textContent = isFav ? '★' : '☆';
+    favBtn.classList.toggle('active', isFav);
+    vibrate(15);
+    toast(isFav ? `${currentCity.name} добавлен в избранное` : `${currentCity.name} удалён из избранного`, 'success');
+  }
+  function clearFavorites() { STATE.favorites = []; saveState(); renderFavChips(); toast('Избранное очищено'); }
+  function clearHistory() { STATE.history = []; saveState(); toast('История очищена'); }
+  function addToHistory(city) {
+    STATE.history = STATE.history.filter(h => h.name !== city.name);
+    STATE.history.unshift({ name: city.name, lat: city.lat, lon: city.lon });
+    STATE.history = STATE.history.slice(0, 10);
+    saveState();
+  }
+  function renderFavChips() {
+    const row = document.getElementById('favChips');
+    row.innerHTML = '';
+    STATE.favorites.forEach(f => {
+      const chip = document.createElement('div');
+      chip.className = 'chip';
+      chip.innerHTML = `⭐ ${f.name}`;
+      chip.onclick = () => flyToCity(f);
+      row.appendChild(chip);
+    });
+  }
+
+  // ============ SETTINGS / THEME / UNITS ============
+  function applyStateToUI() {
+    document.documentElement.setAttribute('data-theme', STATE.theme);
+    document.getElementById('themeBtn').textContent = STATE.theme === 'dark' ? '🌙' : '☀️';
+    document.getElementById('themeSwitch').checked = STATE.theme === 'dark';
+    document.getElementById('unitC').classList.toggle('active', STATE.unit === 'C');
+    document.getElementById('unitF').classList.toggle('active', STATE.unit === 'F');
+    document.getElementById('notifSwitch').checked = STATE.notifications;
+    document.getElementById('soundSwitch').checked = STATE.sound;
+    document.getElementById('vibrateSwitch').checked = STATE.vibrate;
+    document.getElementById('fxSwitch').checked = STATE.fx;
+    renderFavChips();
+  }
+
+  function toggleTheme() {
+    STATE.theme = STATE.theme === 'dark' ? 'light' : 'dark';
+    saveState(); applyStateToUI(); vibrate(10);
+  }
+  function setUnit(u) {
+    STATE.unit = u; saveState(); applyStateToUI();
+    if (lastWeatherData && currentCity) renderWeatherPanel(currentCity.name, lastWeatherData, lastForecastData);
+  }
+  function toggleSound() { STATE.sound = document.getElementById('soundSwitch').checked; saveState(); }
+  function toggleVibrate() { STATE.vibrate = document.getElementById('vibrateSwitch').checked; saveState(); }
+  function toggleFx() {
+    STATE.fx = document.getElementById('fxSwitch').checked; saveState();
+    if (!STATE.fx) cityMarkers.forEach(clearWeatherFx);
+    else if (lastWeatherData && currentCity) setWeatherFx(cityMarkerFor(currentCity.name), lastWeatherData.weather[0].id, lastWeatherData.wind.speed);
+  }
+  async function toggleNotifications() {
+    const checkbox = document.getElementById('notifSwitch');
+    if (checkbox.checked) {
+      if (!('Notification' in window)) { toast('Уведомления не поддерживаются браузером', 'error'); checkbox.checked = false; return; }
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') { checkbox.checked = false; toast('Разрешение на уведомления не получено', 'error'); return; }
+      STATE.notifications = true; saveState();
+      toast('Уведомления включены', 'success');
+    } else {
+      STATE.notifications = false; saveState();
+    }
+  }
+
+  // ============ NOTIFICATIONS ============
+  async function showLocalNotification(title, body) {
+    if (!STATE.notifications || Notification.permission !== 'granted') return;
+    try {
+      if ('serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.ready;
+        reg.showNotification(title, { body, icon: 'icon.svg', badge: 'icon.svg' });
+      } else {
+        new Notification(title, { body, icon: 'icon.svg' });
+      }
+    } catch (e) { new Notification(title, { body }); }
+  }
+
+  function checkSevereWeather(cityName, data) {
+    const id = data.weather[0].id;
+    const temp = data.main.temp;
+    const severe = id < 300 || (id >= 500 && id < 532 && id % 100 >= 1 && [502,503,504,522,312,314,321].includes(id) === false && id >= 502) || temp <= -25 || temp >= 35 || data.wind.speed >= 18;
+    const key = cityName + '_' + id + '_' + Math.round(temp/5);
+    if (severe && key !== lastAlertedKey) {
+      lastAlertedKey = key;
+      showLocalNotification(`⚠️ Погодное предупреждение: ${cityName}`, `${data.weather[0].description}, ${Math.round(temp)}°C. Будьте осторожны.`);
+    }
+  }
+
+  function checkDailyDigest() {
+    if (!STATE.notifications || !STATE.favorites.length) return;
+    const today = new Date().toDateString();
+    const hour = new Date().getHours();
+    if (STATE.lastDigestDate === today || hour < 8 || hour > 9) return;
+    const city = STATE.favorites[0];
+    fetch(`${BASE_WEATHER}/weather?lat=${city.lat}&lon=${city.lon}&units=metric&lang=ru&appid=${API_KEY}`)
+      .then(r => r.json())
+      .then(data => {
+        showLocalNotification(`Погода в ${city.name} сегодня`, `${Math.round(data.main.temp)}°C, ${data.weather[0].description}`);
+        STATE.lastDigestDate = today; saveState();
+      }).catch(() => {});
+  }
+
+  // ============ SHARE / COPY ============
+  function buildShareText() {
+    if (!lastWeatherData || !currentCity) return '';
+    return `Погода в ${currentCity.name}: ${convertTemp(lastWeatherData.main.temp)}°${STATE.unit}, ${lastWeatherData.weather[0].description}. Влажность ${lastWeatherData.main.humidity}%, ветер ${lastWeatherData.wind.speed} м/с.`;
+  }
+  async function shareWeather() {
+    const text = buildShareText();
+    if (!text) return;
+    if (navigator.share) {
+      try { await navigator.share({ title: 'Sintop — погода', text }); } catch (e) {}
+    } else { copyWeather(); }
+    vibrate(10);
+  }
+  async function copyWeather() {
+    const text = buildShareText();
+    if (!text) return;
+    try { await navigator.clipboard.writeText(text); toast('Скопировано в буфер обмена', 'success'); }
+    catch (e) { toast('Не удалось скопировать', 'error'); }
+    vibrate(10);
+  }
+
+  // ============ TOASTS ============
+  function toast(message, type = 'info') {
+    const container = document.getElementById('toastContainer');
+    const el = document.createElement('div');
+    el.className = 'toast ' + type;
+    el.textContent = message;
+    container.appendChild(el);
+    setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.3s'; setTimeout(() => el.remove(), 300); }, 3200);
+  }
+
+  // ============ OFFLINE ============
+  function updateOnlineStatus() {
+    document.getElementById('offlineBanner').classList.toggle('hidden', navigator.onLine);
+  }
+
+  // ============ INSTALL / SETTINGS DRAWER / MODALS ============
+  async function installApp() {
+    if (!deferredPrompt) { toast('Установка недоступна в этом браузере'); return; }
+    deferredPrompt.prompt();
+    await deferredPrompt.userChoice;
+    deferredPrompt = null;
+    document.getElementById('installBtn').classList.add('hidden');
+  }
+  function openSettings() {
+    document.getElementById('settingsDrawer').classList.add('active');
+    document.getElementById('backdrop').classList.add('active');
+  }
+  function closeSettings() {
+    document.getElementById('settingsDrawer').classList.remove('active');
+    document.getElementById('backdrop').classList.remove('active');
+  }
+  function showShortcuts() {
+    document.getElementById('shortcutsModal').classList.remove('hidden');
+    document.getElementById('shortcutsBackdrop').classList.remove('hidden');
+  }
+  function hideShortcuts() {
+    document.getElementById('shortcutsModal').classList.add('hidden');
+    document.getElementById('shortcutsBackdrop').classList.add('hidden');
+  }
+  function closeAllOverlays() { closeSettings(); hideShortcuts(); }
+
+  // ============ DRAG HANDLE (mobile bottom sheet) ============
+  function setupDragHandle() {
+    const panel = document.getElementById('weatherPanel');
+    const handle = document.getElementById('dragHandle');
+    let startY = 0, currentY = 0, dragging = false;
+    function start(e) { dragging = true; startY = (e.touches ? e.touches[0].clientY : e.clientY); panel.style.transition = 'none'; }
+    function move(e) {
+      if (!dragging) return;
+      currentY = (e.touches ? e.touches[0].clientY : e.clientY);
+      const delta = Math.max(0, currentY - startY);
+      panel.style.transform = `translateY(${delta}px)`;
+    }
+    function end() {
+      if (!dragging) return;
+      dragging = false;
+      panel.style.transition = '';
+      const delta = currentY - startY;
+      panel.style.transform = '';
+      if (delta > 100) { panel.classList.remove('active'); }
+      currentY = 0; startY = 0;
+    }
+    handle.addEventListener('touchstart', start, { passive: true });
+    handle.addEventListener('touchmove', move, { passive: true });
+    handle.addEventListener('touchend', end);
+    handle.addEventListener('mousedown', start);
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', end);
+  }
+
+  // ============ SOUND / VIBRATION ============
+  let audioCtx = null;
+  function playBeep() {
+    if (!STATE.sound) return;
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audioCtx.createOscillator(); const g = audioCtx.createGain();
+      o.type = 'sine'; o.frequency.value = 660;
+      g.gain.setValueAtTime(0.001, audioCtx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.08, audioCtx.currentTime + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.35);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(); o.stop(audioCtx.currentTime + 0.35);
+    } catch (e) {}
+  }
+  function vibrate(ms) { if (STATE.vibrate && navigator.vibrate) navigator.vibrate(ms); }
+
+  // ============ CONTROLS ============
+  function zoomIn() { cameraDistance = Math.max(1.4, cameraDistance - 0.4); camera.position.z = cameraDistance; vibrate(8); }
+  function zoomOut() { cameraDistance = Math.min(6, cameraDistance + 0.4); camera.position.z = cameraDistance; vibrate(8); }
   function resetView() {
     cameraDistance = 2.5; camera.position.z = cameraDistance;
     globe.rotation.set(0, -Math.PI/2, 0);
-    if (clouds) clouds.rotation.set(0, 0, 0);
     isRotating = true;
     document.getElementById('weatherPanel').classList.remove('active');
-    updateStatus('Вид сброшен');
+    updateStatus('Вид сброшен'); vibrate(10);
   }
-  function toggleRotation() { isRotating = !isRotating; updateStatus(isRotating ? 'Вращение включено' : 'Вращение выключено'); }
+  function toggleRotation() {
+    isRotating = !isRotating;
+    document.getElementById('rotateSwitch').checked = isRotating;
+    updateStatus(isRotating ? 'Вращение включено' : 'Вращение выключено'); vibrate(8);
+  }
   function updateStatus(text, type = 'info') {
     const statusEl = document.getElementById('statusText');
     statusEl.textContent = text;
     const dotEl = document.querySelector('.status-dot');
-    if (type === 'error') {
-      dotEl.style.background = '#ef4444';
-      setTimeout(() => { dotEl.style.background = '#10b981'; }, 3000);
-    }
+    if (type === 'error') { dotEl.style.background = '#ef4444'; setTimeout(() => { dotEl.style.background = '#10b981'; }, 3000); }
   }
 
   // ============ ANIMATION ============
+  let lastFrame = performance.now();
   function animate() {
     requestAnimationFrame(animate);
     const now = performance.now();
-    
-    if (isRotating && !isDragging) {
-      globe.rotation.y += rotationSpeed;
-      if (clouds) clouds.rotation.y += rotationSpeed * 1.3;
-    }
-    
-    if (atmosphere && atmosphere.material.uniforms) {
-      atmosphere.material.uniforms.time.value = now * 0.001;
-    }
-    
+    const dt = Math.min(0.1, (now - lastFrame) / 1000);
+    lastFrame = now;
+    clockTime += dt;
+
+    if (isRotating && !isDragging) globe.rotation.y += rotationSpeed;
+    if (clouds) clouds.rotation.y += rotationSpeed * 1.3;
+    if (clouds2) clouds2.rotation.y -= rotationSpeed * 0.7;
+
+    if (atmosphere && atmosphere.material.uniforms) atmosphere.material.uniforms.time.value = now * 0.001;
+
     cityMarkers.forEach(marker => {
       if (marker.ring.userData.isPulse) {
         const phase = marker.ring.userData.phase;
@@ -1023,8 +1831,7 @@
         marker.ring.material.opacity = 0.4 + Math.sin(now * 0.002 + phase) * 0.2;
       }
     });
-    
-    // Hide markers on far side
+
     const cameraDir = new THREE.Vector3();
     camera.getWorldDirection(cameraDir);
     cityMarkers.forEach(marker => {
@@ -1036,22 +1843,30 @@
       marker.dot.material.opacity = opacity;
       marker.ring.material.opacity = opacity * 0.5;
     });
-    
+
+    updateWeatherFx(dt);
+
     renderer.render(scene, camera);
   }
 
   // ============ START ============
   window.addEventListener('load', () => {
+    applyStateToUI();
+    updateOnlineStatus();
     init();
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').catch(() => {});
+    }
+    if ('Notification' in window && Notification.permission === 'granted') STATE.notifications = STATE.notifications;
+    else if (STATE.notifications) { STATE.notifications = false; saveState(); }
+
     setTimeout(() => { flyToCity({ name: "Москва", lat: 55.7558, lon: 37.6173 }); }, 500);
     setInterval(() => {
       const activePanel = document.getElementById('weatherPanel');
-      if (activePanel.classList.contains('active')) {
-        const cityName = document.getElementById('wpCity').textContent;
-        const city = russiaCities.find(c => c.name === cityName);
-        if (city) loadCityWeather(city);
-      }
+      if (activePanel.classList.contains('active') && currentCity) loadCityWeather(currentCity);
+      checkDailyDigest();
     }, 10 * 60 * 1000);
+    setInterval(checkDailyDigest, 5 * 60 * 1000);
   });
 </script>
 
